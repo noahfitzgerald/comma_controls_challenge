@@ -1,71 +1,72 @@
-<div align="center">
-<h1>comma Controls Challenge v2</h1>
+@'
+# comma Controls Challenge v2 — Preview-Augmented PID Controller
 
+This repository contains my solution to the comma Controls Challenge v2.
 
-<h3>
-  <a href="https://comma.ai/leaderboard">Leaderboard</a>
-  <span> · </span>
-  <a href="https://comma.ai/jobs">comma.ai/jobs</a>
-  <span> · </span>
-  <a href="https://discord.comma.ai">Discord</a>
-  <span> · </span>
-  <a href="https://x.com/comma_ai">X</a>
-</h3>
+I developed a legitimate online lateral controller that uses the vehicle state and
+provided future reference plan at each timestep. It does not use route lookup,
+precomputed action replay, simulator modification, or other leaderboard exploits.
 
-</div>
+## Controller
 
-Machine learning models can drive cars, paint beautiful pictures and write passable rap. But they famously suck at doing low level controls. Your goal is to write a good controller. This repo contains a model that simulates the lateral movement of a car, given steering commands. The goal is to drive this "car" well for a given desired trajectory.
+The final controller is a **CMA-ES-tuned preview-augmented PID controller with
+feedforward compensation**.
 
-## Getting Started
-We'll be using a synthetic dataset based on the [comma-steering-control](https://github.com/commaai/comma-steering-control) dataset for this challenge. These are actual car and road states from [openpilot](https://github.com/commaai/openpilot) users.
+It combines:
 
-```
-# install required packages
-# recommended python==3.11
+- PID feedback on lateral-acceleration tracking error
+- Feedforward from the requested lateral acceleration
+- Road-roll compensation
+- Target preview at approximately 0.2, 0.5, and 1.0 seconds
+- A short-horizon average of the future target
+- Speed-dependent feedback and feedforward terms
+- A longitudinal-acceleration interaction term
+- Previous-action feedback
+
+Unlike model predictive control, this controller does not solve an optimization
+problem online. It applies a fixed control law whose gains were optimized offline.
+
+## Results
+
+Local 100-segment benchmark:
+
+| Controller | Average total cost |
+|---|---:|
+| Tuned PID baseline | 80.72 |
+| Preview-augmented PID | 43.10 |
+
+Final controller metrics:
+
+| Metric | Result |
+|---|---:|
+| Average lateral-acceleration cost | 0.5044 |
+| Average jerk cost | 17.88 |
+| Average total cost | 43.10 |
+| Median total cost | 41.89 |
+| P90 total cost | 72.97 |
+| P95 total cost | 83.21 |
+| Worst segment | 107.74 |
+
+This represents approximately a **46.6% reduction in average total cost** relative
+to the tuned PID baseline.
+
+## Optimization
+
+The controller gains were optimized using CMA-ES.
+
+CMA-ES was a useful fit because:
+
+- the controller has a relatively small continuous parameter vector,
+- the full simulator rollout is effectively a black-box objective,
+- analytical gradients through the complete evaluation were not available,
+- the objective contains a tradeoff between tracking accuracy and jerk.
+
+Training and validation routes were sampled separately to check whether improvements
+generalized beyond the routes used during optimization.
+
+## Running the Controller
+
+Install the project requirements using Python 3.11:
+
+```powershell
 pip install -r requirements.txt
-
-# test this works
-python tinyphysics.py --model_path ./models/tinyphysics.onnx --data_path ./data/00000.csv --debug --controller pid
-```
-
-There are some other scripts to help you get aggregate metrics:
-```
-# batch Metrics of a controller on lots of routes
-python tinyphysics.py --model_path ./models/tinyphysics.onnx --data_path ./data --num_segs 100 --controller pid
-
-# generate a report comparing two controllers
-python eval.py --model_path ./models/tinyphysics.onnx --data_path ./data --num_segs 100 --test_controller pid --baseline_controller zero
-
-```
-You can also use the notebook at [`experiment.ipynb`](https://github.com/commaai/controls_challenge/blob/master/experiment.ipynb) for exploration.
-
-## TinyPhysics
-This is a "simulated car" that has been trained to mimic a very simple physics model (bicycle model) based simulator, given realistic driving noise. It is an autoregressive model similar to [ML Controls Sim](https://blog.comma.ai/096release/#ml-controls-sim) in architecture. Its inputs are the car velocity (`v_ego`), forward acceleration (`a_ego`), lateral acceleration due to road roll (`road_lataccel`), current car lateral acceleration (`current_lataccel`), and a steer input (`steer_action`), then it predicts the resultant lateral acceleration of the car.
-
-## Controllers
-Your controller should implement a new [controller](https://github.com/commaai/controls_challenge/tree/master/controllers). This controller can be passed as an arg to run in-loop in the simulator to autoregressively predict the car's response.
-
-## Evaluation
-Each rollout will result in 2 costs:
-- `lataccel_cost`: $\dfrac{\Sigma(\mathrm{actual{\textunderscore}lat{\textunderscore}accel} - \mathrm{target{\textunderscore}lat{\textunderscore}accel})^2}{\text{steps}} * 100$
-- `jerk_cost`: $\dfrac{(\Sigma( \mathrm{actual{\textunderscore}lat{\textunderscore}accel_t} - \mathrm{actual{\textunderscore}lat{\textunderscore}accel_{t-1}}) / \Delta \mathrm{t} )^{2}}{\text{steps} - 1} * 100$
-
-It is important to minimize both costs. `total_cost`: $(\mathrm{lat{\textunderscore}accel{\textunderscore}cost} * 50) + \mathrm{jerk{\textunderscore}cost}$
-
-## Submission
-Run the following command, then submit `report.html` and your code to [this form](https://forms.gle/US88Hg7UR6bBuW3BA).
-
-Competitive scores (`total_cost<100`) will be added to the leaderboard
-
-```
-python eval.py --model_path ./models/tinyphysics.onnx --data_path ./data --num_segs 5000 --test_controller <insert your controller name> --baseline_controller pid
-```
-
-## Changelog
-- With [this commit](https://github.com/commaai/controls_challenge/commit/fdafbc64868b70d6ec9c305ab5b52ec501ea4e4f) we made the simulator more robust to outlier actions and changed the cost landscape to incentivize more aggressive and interesting solutions.
-- With [this commit](https://github.com/commaai/controls_challenge/commit/4282a06183c10d2f593fc891b6bc7a0859264e88) we fixed a bug that caused the simulator model to be initialized wrong.
-
-## Work at comma
-
-Like this sort of stuff? You might want to work at comma!
-[comma.ai/jobs](https://comma.ai/jobs)

@@ -3,3 +3,13 @@ data/
 report.html
 models/tinyphysics_*.onnx
 *.swp
+.venv/
+.jupyter/
+.ipynb_checkpoints/
+
+controllers/preview_ff_v1.py
+controllers/preview_ff_v2.py
+
+pid_tuning_results.csv
+preview_ff_segment_costs.csv
+preview_tuning_results.json
