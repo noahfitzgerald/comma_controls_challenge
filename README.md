@@ -1,72 +1,80 @@
-@'
-# comma Controls Challenge v2 — Preview-Augmented PID Controller
+# comma Controls Challenge v2 — Offset-Free LPV-ARX MPC
 
-This repository contains my solution to the comma Controls Challenge v2.
+My submission to the [comma Controls Challenge v2](https://github.com/commaai/controls_challenge).
 
-I developed a legitimate online lateral controller that uses the vehicle state and
-provided future reference plan at each timestep. It does not use route lookup,
-precomputed action replay, simulator modification, or other leaderboard exploits.
+This repository contains a standalone model-predictive controller based on an independently identified LPV-ARX dynamics model. The scoring controller does not import, blend with, or fall back to PID or `preview_ff`.
 
-## Controller
+## Verified Result
 
-The final controller is a **CMA-ES-tuned preview-augmented PID controller with
-feedforward compensation**.
+Evaluated across all 5,000 challenge routes:
 
-It combines:
+| Controller | Lataccel Cost | Jerk Cost | Total Cost |
+|---|---:|---:|---:|
+| PID baseline | 1.715 | 25.606 | 111.345 |
+| LPV-ARX MPC | 0.844 | 19.316 | **61.519** |
 
-- PID feedback on lateral-acceleration tracking error
-- Feedforward from the requested lateral acceleration
-- Road-roll compensation
-- Target preview at approximately 0.2, 0.5, and 1.0 seconds
-- A short-horizon average of the future target
-- Speed-dependent feedback and feedforward terms
-- A longitudinal-acceleration interaction term
-- Previous-action feedback
+The complete generated evaluation is available in [report.html](report.html).
 
-Unlike model predictive control, this controller does not solve an optimization
-problem online. It applies a fixed control law whose gains were optimized offline.
+## Method
 
-## Results
+### Independent System Identification
 
-Local 100-segment benchmark:
+The dynamics model was fitted using approximately 6,000,000 transitions collected across 5,000 routes and three independent excitation trajectories per route.
 
-| Controller | Average total cost |
-|---|---:|
-| Tuned PID baseline | 80.72 |
-| Preview-augmented PID | 43.10 |
+The identification controller generated smooth multisine and correlated-random steering excitation at amplitudes of 0.30, 0.70, and 1.20. It did not use the target trajectory or another scoring controller.
 
-Final controller metrics:
+### LPV-ARX Dynamics Model
 
-| Metric | Result |
-|---|---:|
-| Average lateral-acceleration cost | 0.5044 |
-| Average jerk cost | 17.88 |
-| Average total cost | 43.10 |
-| Median total cost | 41.89 |
-| P90 total cost | 72.97 |
-| P95 total cost | 83.21 |
-| Worst segment | 107.74 |
+The 34-feature model predicts changes in lateral acceleration using:
 
-This represents approximately a **46.6% reduction in average total cost** relative
-to the tuned PID baseline.
+- Five lateral-acceleration lags
+- Five steering-action lags
+- Output and action differences
+- Road-roll lateral acceleration
+- Vehicle speed and longitudinal acceleration
+- Speed-dependent interaction terms
 
-## Optimization
+Held-out route validation:
 
-The controller gains were optimized using CMA-ES.
+| Metric | Persistence | LPV-ARX |
+|---|---:|---:|
+| One-step RMSE | 0.079398 | **0.055456** |
+| Ten-step RMSE | 0.439907 | **0.159978** |
 
-CMA-ES was a useful fit because:
+### Model-Predictive Controller
 
-- the controller has a relatively small continuous parameter vector,
-- the full simulator rollout is effectively a black-box objective,
-- analytical gradients through the complete evaluation were not available,
-- the objective contains a tradeoff between tracking accuracy and jerk.
+At every controlled timestep, the controller:
 
-Training and validation routes were sampled separately to check whether improvements
-generalized beyond the routes used during optimization.
+1. Constructs a ten-step affine prediction model.
+2. Minimizes predicted tracking error, lateral-acceleration jerk, steering rate, and steering magnitude.
+3. Enforces steering and steering-rate constraints.
+4. Applies the first optimized action.
+5. Updates an offset-free disturbance estimate from the measured response.
 
-## Running the Controller
+The optimization uses the challenge's 50:1 tracking-to-jerk weighting with additional steering-rate regularization for robustness.
 
-Install the project requirements using Python 3.11:
+## Important Files
+
+- `controllers/lpv_mpc.py` — standalone scoring controller
+- `excitation_lpv_arx_model.npz` — fitted dynamics model
+- `collect_excitation_data.py` — identification-data collector
+- `fit_excitation_lpv_arx.py` — model-fitting and validation script
+- `excitation_lpv_arx_summary.json` — validation summary
+- `report.html` — verified 5,000-route evaluation
+
+The generated identification dataset is excluded from Git because it can be reproduced using the included collection script.
+
+## Reproduce the Evaluation
+
+Python 3.11 is recommended.
 
 ```powershell
 pip install -r requirements.txt
+
+python eval.py `
+  --model_path ./models/tinyphysics.onnx `
+  --data_path ./data `
+  --num_segs 5000 `
+  --test_controller lpv_mpc `
+  --baseline_controller pid
+```

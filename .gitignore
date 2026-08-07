@@ -3,13 +3,24 @@ data/
 report.html
 models/tinyphysics_*.onnx
 *.swp
+*.pyc
+
 .venv/
 .jupyter/
 .ipynb_checkpoints/
 
+controllers/pid_tuned.py
+controllers/preview_ff.py
 controllers/preview_ff_v1.py
 controllers/preview_ff_v2.py
 
 pid_tuning_results.csv
 preview_ff_segment_costs.csv
 preview_tuning_results.json
+
+dynamics_*.npz
+excitation_dynamics_*.npz
+excitation_smoke.npz
+
+report_lpv_mpc_*.html
+Noah_Fitzgerald_Controls_Challenge_*.zip
